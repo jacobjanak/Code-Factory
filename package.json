@@ -1,0 +1,24 @@
+{
+  "name": "codefactory",
+  "version": "0.1.0",
+  "description": "Claude orchestration framework using Git/GitHub as source of truth",
+  "type": "module",
+  "bin": {
+    "codefactory": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "@octokit/rest": "^21.0.0",
+    "commander": "^13.0.0",
+    "dotenv": "^16.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
