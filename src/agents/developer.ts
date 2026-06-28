@@ -1,5 +1,58 @@
-import { spawn } from "child_process";
+import { spawn, execFile } from "child_process";
+import { mkdtemp, rm } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+import { promisify } from "util";
 import type { Issue, AgentResult } from "../types.js";
+
+const execFileAsync = promisify(execFile);
+
+async function getDefaultBranch(repoPath: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+      { cwd: repoPath }
+    );
+    return stdout.trim().replace(/^origin\//, "");
+  } catch {
+    return "main";
+  }
+}
+
+async function createWorktree(
+  repoPath: string,
+  branchName: string
+): Promise<string> {
+  const base = await getDefaultBranch(repoPath);
+  await execFileAsync("git", ["fetch", "origin", base], { cwd: repoPath });
+
+  // Best-effort: remove a stale local branch from a prior failed run so
+  // `worktree add -b` doesn't refuse to recreate it.
+  await execFileAsync("git", ["branch", "-D", branchName], { cwd: repoPath }).catch(
+    () => {}
+  );
+
+  const wtRoot = await mkdtemp(join(tmpdir(), "codefactory-wt-"));
+  const wtPath = join(wtRoot, "repo");
+  await execFileAsync(
+    "git",
+    ["worktree", "add", "-b", branchName, wtPath, `origin/${base}`],
+    { cwd: repoPath }
+  );
+  return wtPath;
+}
+
+async function removeWorktree(repoPath: string, wtPath: string): Promise<void> {
+  try {
+    await execFileAsync("git", ["worktree", "remove", "--force", wtPath], {
+      cwd: repoPath,
+    });
+  } catch (err) {
+    console.error(`[Developer] Failed to remove worktree at ${wtPath}: ${err}`);
+  }
+  await rm(join(wtPath, ".."), { recursive: true, force: true }).catch(() => {});
+}
 
 function slugify(text: string): string {
   return text
@@ -20,27 +73,22 @@ ${issue.body}
 
 Follow these steps exactly:
 
-1. You are already in the correct repository directory. Explore the codebase to understand the structure before making changes.
+1. You are already in an isolated git worktree, checked out on a new branch named \`${branchName}\`. Do NOT create or switch branches — just start working. Explore the codebase to understand the structure before making changes.
 
-2. Create a new branch:
-   \`\`\`
-   git checkout -b ${branchName}
-   \`\`\`
+2. Implement the changes described in the issue. Write clean, idiomatic code that fits the existing codebase style.
 
-3. Implement the changes described in the issue. Write clean, idiomatic code that fits the existing codebase style.
-
-4. Commit your changes with a clear message:
+3. Commit your changes with a clear message:
    \`\`\`
    git add -A
    git commit -m "<concise description of changes>"
    \`\`\`
 
-5. Push the branch:
+4. Push the branch:
    \`\`\`
    git push -u origin ${branchName}
    \`\`\`
 
-6. Create a pull request. The description MUST include the issue number and a link to the issue:
+5. Create a pull request. The description MUST include the issue number and a link to the issue:
    \`\`\`
    gh pr create --title "${issue.title}" --body "$(cat <<'EOF'
 ## Summary
@@ -54,7 +102,7 @@ EOF
 )"
    \`\`\`
 
-7. Print the PR URL as the very last line of your output in this exact format:
+6. Print the PR URL as the very last line of your output in this exact format:
    PR_URL: <url>
 
 Do not ask for clarification. Make reasonable implementation decisions based on the issue description and existing code.`;
@@ -64,7 +112,18 @@ export async function spawnDeveloperAgent(issue: Issue, repoPath: string): Promi
   const branchName = `feature/issue-${issue.number}-${slugify(issue.title)}`;
   const prompt = buildPrompt(issue, branchName);
 
-  return new Promise((resolve) => {
+  let worktreePath: string;
+  try {
+    worktreePath = await createWorktree(repoPath, branchName);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      issueNumber: issue.number,
+      error: `Failed to create git worktree for ${branchName}: ${message}`,
+    };
+  }
+
+  const result = await new Promise<AgentResult>((resolve) => {
     let stdout = "";
     let stderr = "";
 
@@ -78,7 +137,7 @@ export async function spawnDeveloperAgent(issue: Issue, repoPath: string): Promi
         prompt,
       ],
       {
-        cwd: repoPath,
+        cwd: worktreePath,
         env: { ...process.env },
         stdio: ["ignore", "pipe", "pipe"],
       }
@@ -118,4 +177,7 @@ export async function spawnDeveloperAgent(issue: Issue, repoPath: string): Promi
       });
     });
   });
+
+  await removeWorktree(repoPath, worktreePath);
+  return result;
 }
