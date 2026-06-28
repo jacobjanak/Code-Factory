@@ -220,8 +220,11 @@ async function handleToolCall(
   throw new Error(`Unknown tool: ${toolName}`);
 }
 
-export async function runPMAgent(userMessage: string): Promise<void> {
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: userMessage }];
+export async function runPMAgent(
+  userMessage: string,
+  messages: Anthropic.MessageParam[]
+): Promise<void> {
+  messages.push({ role: "user", content: userMessage });
 
   console.log("\n[PM] Analyzing request...\n");
 
@@ -237,12 +240,11 @@ export async function runPMAgent(userMessage: string): Promise<void> {
     // Collect text output to print
     for (const block of response.content) {
       if (block.type === "text" && block.text) {
-        process.stdout.write(block.text);
+        process.stdout.write(block.text + "\n\n");
       }
     }
 
     if (response.stop_reason === "end_turn") {
-      console.log("\n");
       break;
     }
 

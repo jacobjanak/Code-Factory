@@ -1,6 +1,7 @@
 #!/usr/bin/env tsx
 import { Command } from "commander";
 import * as readline from "readline";
+import type Anthropic from "@anthropic-ai/sdk";
 import { runPMAgent } from "./agents/pm.js";
 import { spawnReviewerAgent } from "./agents/reviewer.js";
 import { listOpenPRs } from "./github/prs.js";
@@ -12,38 +13,38 @@ program
   .description("Claude orchestration framework — describe a task, get a PR")
   .version("0.1.0");
 
-program
-  .command("run <task>", { isDefault: true })
-  .description("Give a task to the Project Manager agent")
-  .action(async (task: string) => {
-    await runPMAgent(task);
+program.action(async () => {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
   });
 
-program
-  .command("repl")
-  .description("Start an interactive session with the Project Manager agent")
-  .action(async () => {
-    const rl = readline.createInterface({
-      input: process.stdin,
-      output: process.stdout,
-    });
+  console.log(
+    "CodeFactory — describe a task for the project manager agent and press Enter. /clear to reset context, Ctrl+C to exit.\n"
+  );
 
-    console.log("CodeFactory REPL — type your task and press Enter. Ctrl+C to exit.\n");
+  let messages: Anthropic.MessageParam[] = [];
 
-    const ask = () => {
-      rl.question("> ", async (input) => {
-        const task = input.trim();
-        if (!task) {
-          ask();
-          return;
-        }
-        await runPMAgent(task);
+  const ask = () => {
+    rl.question("> ", async (input) => {
+      const task = input.trim();
+      if (!task) {
         ask();
-      });
-    };
+        return;
+      }
+      if (task === "/clear") {
+        messages = [];
+        console.log("[PM] Context cleared.\n");
+        ask();
+        return;
+      }
+      await runPMAgent(task, messages);
+      ask();
+    });
+  };
 
-    ask();
-  });
+  ask();
+});
 
 program
   .command("review [pr-number]")
