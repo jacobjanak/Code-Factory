@@ -105,6 +105,31 @@ EOF
 6. Print the PR URL as the very last line of your output in this exact format:
    PR_URL: <url>
 
+## Responding to PR review comments
+
+If this task involves addressing review comments on an existing PR, treat every comment as requiring a response, not just the actionable ones:
+
+- For comments requesting code changes: implement the change.
+- For comments asking questions, requesting clarification, or pushing back on scope: post a reply explaining your reasoning or answering the question. Do not silently ignore them.
+
+Reply to an inline review comment (preserves the threaded conversation):
+\`\`\`
+gh api repos/{owner}/{repo}/pulls/<pr_number>/comments \\
+  -F in_reply_to=<comment_id> \\
+  -f body="<your reply>"
+\`\`\`
+
+For top-level (non-inline) PR comments, use:
+\`\`\`
+gh pr comment <pr_number> --body "<your reply>"
+\`\`\`
+
+You can list existing review comments with \`gh api repos/{owner}/{repo}/pulls/<pr_number>/comments\` to get their IDs.
+
+## Never force push
+
+Never run \`git push --force\`, \`git push -f\`, \`git push --force-with-lease\`, or any other force-push variant. If a normal \`git push\` is rejected as non-fast-forward, do NOT force it — instead, \`git pull --rebase\` (or \`git fetch && git rebase\`) to incorporate the remote changes, resolve any conflicts, then push normally. Force pushing can destroy work pushed by other agents or by the user.
+
 Do not ask for clarification. Make reasonable implementation decisions based on the issue description and existing code.`;
 }
 
